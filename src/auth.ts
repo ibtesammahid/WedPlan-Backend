@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { jwt } from "better-auth/plugins";
 import { createAuthMiddleware, APIError } from "better-auth/api";
-import { getDb } from "./config/db.js";
+import { getDb } from "./config/db";
 
 /**
  * Better Auth configuration.
@@ -11,10 +11,15 @@ import { getDb } from "./config/db.js";
  * The business collections (services, bookings, transactions) live in Mongoose.
  */
 
-const API_URL = process.env.API_URL || `http://localhost:${process.env.PORT || 5000}`;
-const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:3000";
+const API_URL: string = process.env.API_URL || `http://localhost:${process.env.PORT || 5000}`;
+const CLIENT_URL: string = process.env.CLIENT_URL || "http://localhost:3000";
 
-const socialProviders = {};
+interface SocialProviderConfig {
+  clientId: string;
+  clientSecret: string;
+}
+
+const socialProviders: Record<string, SocialProviderConfig> = {};
 
 // Google login is optional. It only turns on when both keys are configured.
 if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
@@ -25,6 +30,16 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
 }
 
 const db = getDb();
+
+interface HookUser {
+  id?: string;
+  email?: string;
+  name?: string;
+  role?: unknown;
+  isBlocked?: unknown;
+  subscriptionPlan?: unknown;
+  [key: string]: unknown;
+}
 
 export const auth = betterAuth({
   appName: "WedPlan",
@@ -80,8 +95,8 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        before: async (user) => {
-          const safeRole = ["vendor", "customer"].includes(user.role) ? user.role : "customer";
+        before: async (user: HookUser) => {
+          const safeRole = ["vendor", "customer"].includes(user.role as string) ? user.role : "customer";
           return {
             data: {
               ...user,
@@ -99,7 +114,8 @@ export const auth = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       // Enforce the password rules on the server as well as the client.
       if (ctx.path === "/sign-up/email") {
-        const { password, role } = ctx.body ?? {};
+        const body = (ctx.body ?? {}) as Record<string, unknown>;
+        const { password, role } = body;
 
         if (role === "admin") {
           throw new APIError("BAD_REQUEST", {
@@ -122,13 +138,14 @@ export const auth = betterAuth({
     }),
   },
 
+  // TODO (Backend API): Configure BETTER_AUTH_SECRET, API_URL and CLIENT_URL. The client verifies JWTs against /api/auth/jwks.
   plugins: [
     jwt({
       jwt: {
         issuer: API_URL,
         audience: API_URL,
         expirationTime: "7d",
-        definePayload: ({ user }) => ({
+        definePayload: ({ user }: { user: HookUser }) => ({
           id: user.id,
           email: user.email,
           name: user.name,
