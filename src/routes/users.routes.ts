@@ -1,9 +1,10 @@
 import express from "express";
-import { asyncHandler } from "../utils/asyncHandler.js";
-import { requireAuth } from "../middleware/auth.js";
-import { getDb } from "../config/db.js";
-import { findUserById, publicUser, userIdFilter } from "../utils/users.js";
-import { profileSchema } from "../utils/validators.js";
+import { asyncHandler } from "../utils/asyncHandler";
+import { requireAuth } from "../middleware/auth";
+import { getDb } from "../config/db";
+import { findUserById, publicUser, userIdFilter } from "../utils/users";
+import { profileSchema } from "../utils/validators";
+import type { AuthenticatedRequest, UserDocument } from "../types";
 
 const router = express.Router();
 
@@ -11,7 +12,7 @@ const router = express.Router();
 router.get(
   "/me",
   requireAuth,
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     res.json({ success: true, data: req.user });
   }),
 );
@@ -24,17 +25,18 @@ router.get(
 router.patch(
   "/me",
   requireAuth,
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const body = profileSchema.parse(req.body);
     const db = getDb();
 
-    const updates = {};
+    const updates: Partial<UserDocument> = {};
     if (body.name !== undefined) updates.name = body.name;
     if (body.image !== undefined) updates.image = body.image;
     if (body.businessName !== undefined) updates.businessName = body.businessName;
 
     if (Object.keys(updates).length === 0) {
-      return res.json({ success: true, message: "Nothing to update.", data: req.user });
+      res.json({ success: true, message: "Nothing to update.", data: req.user });
+      return;
     }
 
     updates.updatedAt = new Date();
