@@ -1,25 +1,25 @@
-import express from "express";
+import express, { type Request, type Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 import rateLimit from "express-rate-limit";
 import { toNodeHandler } from "better-auth/node";
-import { auth } from "./auth.js";
-import { stripeWebhook } from "./routes/subscriptions.routes.js";
-import servicesRoutes from "./routes/services.routes.js";
-import bookingsRoutes from "./routes/bookings.routes.js";
-import usersRoutes from "./routes/users.routes.js";
-import adminRoutes from "./routes/admin.routes.js";
-import uploadsRoutes from "./routes/uploads.routes.js";
-import subscriptionsRoutes from "./routes/subscriptions.routes.js";
-import { notFoundHandler, errorHandler } from "./middleware/error.js";
+import { auth } from "./auth";
+import { stripeWebhook } from "./routes/subscriptions.routes";
+import servicesRoutes from "./routes/services.routes";
+import bookingsRoutes from "./routes/bookings.routes";
+import usersRoutes from "./routes/users.routes";
+import adminRoutes from "./routes/admin.routes";
+import uploadsRoutes from "./routes/uploads.routes";
+import subscriptionsRoutes from "./routes/subscriptions.routes";
+import { notFoundHandler, errorHandler } from "./middleware/error";
 
 const app = express();
 
 app.set("trust proxy", 1);
 app.use(helmet({ crossOriginResourcePolicy: false }));
 
-const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:3000")
+const allowedOrigins: string[] = (process.env.CLIENT_URL || "http://localhost:3000")
   .split(",")
   .map((origin) => origin.trim());
 
@@ -30,6 +30,8 @@ app.use(
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   }),
 );
+
+// TODO (Payment integration): The Stripe webhook must keep express.raw() and verified signatures before any JSON middleware.
 
 // Stripe needs the RAW body to verify the webhook signature, so this route
 // must be registered before express.json().
@@ -53,7 +55,7 @@ app.use(
   }),
 );
 
-app.get("/api/health", (_req, res) => {
+app.get("/api/health", (_req: Request, res: Response) => {
   res.json({
     success: true,
     message: "WedPlan API is running",
