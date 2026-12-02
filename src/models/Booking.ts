@@ -1,6 +1,19 @@
 import mongoose from "mongoose";
+import type { BookingStatus } from "../types";
 
-const bookingSchema = new mongoose.Schema(
+export interface BookingDocument extends mongoose.Document {
+  serviceId: mongoose.Types.ObjectId;
+  vendorId: string;
+  customerId: string;
+  eventDate: Date;
+  eventLocation: string;
+  message: string;
+  status: BookingStatus;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const bookingSchema = new mongoose.Schema<BookingDocument>(
   {
     serviceId: { type: mongoose.Schema.Types.ObjectId, ref: "Service", required: true, index: true },
     vendorId: { type: String, required: true, index: true },
@@ -21,4 +34,4 @@ const bookingSchema = new mongoose.Schema(
 // Helps prevent duplicate active requests for the same service and date.
 bookingSchema.index({ customerId: 1, serviceId: 1, eventDate: 1, status: 1 });
 
-export const Booking = mongoose.model("Booking", bookingSchema);
+export const Booking = mongoose.model<BookingDocument>("Booking", bookingSchema);

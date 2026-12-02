@@ -1,6 +1,20 @@
 import mongoose from "mongoose";
 
-const transactionSchema = new mongoose.Schema(
+export type TransactionRecordStatus = "pending" | "success" | "failed" | "refunded";
+
+export interface TransactionDocument extends mongoose.Document {
+  vendorId: string;
+  plan: string;
+  amount: number;
+  currency: string;
+  stripeSessionId: string | null;
+  stripeSubscriptionId: string | null;
+  status: TransactionRecordStatus;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const transactionSchema = new mongoose.Schema<TransactionDocument>(
   {
     vendorId: { type: String, required: true, index: true },
     plan: { type: String, default: "premium" },
@@ -18,4 +32,4 @@ const transactionSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-export const Transaction = mongoose.model("Transaction", transactionSchema);
+export const Transaction = mongoose.model<TransactionDocument>("Transaction", transactionSchema);
