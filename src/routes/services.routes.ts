@@ -1,26 +1,41 @@
 import express from "express";
 import mongoose from "mongoose";
-import { asyncHandler } from "../utils/asyncHandler.js";
-import { ApiError } from "../utils/ApiError.js";
-import { requireAuth, requireRole } from "../middleware/auth.js";
-import { Service, SERVICE_CATEGORIES } from "../models/Service.js";
-import { getDb } from "../config/db.js";
-import { getUsersByIds } from "../utils/users.js";
-import { serializeService } from "../utils/serialize.js";
-import { serviceBodySchema, serviceUpdateSchema } from "../utils/validators.js";
-import { isPremium } from "../utils/users.js";
+import { asyncHandler } from "../utils/asyncHandler";
+import { ApiError } from "../utils/ApiError";
+import { requireAuth, requireRole } from "../middleware/auth";
+import { Service, SERVICE_CATEGORIES } from "../models/Service";
+import { getDb } from "../config/db";
+import { getUsersByIds } from "../utils/users";
+import { serializeService } from "../utils/serialize";
+import { serviceBodySchema, serviceUpdateSchema } from "../utils/validators";
+import { isPremium } from "../utils/users";
+import type { Model, QueryFilter } from "mongoose";
+import type { AuthenticatedRequest } from "../types";
 
 const router = express.Router();
 
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+type ServiceDocument = Awaited<ReturnType<typeof Service.find>>[number];
+type ServiceRaw = typeof Service extends Model<infer Raw> ? Raw : never;
+type ServiceFilter = QueryFilter<ServiceRaw>;
+type ServiceCategory = (typeof SERVICE_CATEGORIES)[number];
 
-async function attachVendors(services) {
+const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const queryString = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : undefined;
+
+const isServiceCategory = (value: unknown): value is ServiceCategory =>
+  typeof value === "string" && SERVICE_CATEGORIES.includes(value as ServiceCategory);
+
+async function attachVendors(services: ServiceDocument[]) {
   const db = getDb();
   const vendorMap = await getUsersByIds(
     db,
     services.map((service) => service.vendorId),
   );
-  return services.map((service) => serializeService(service, vendorMap.get(String(service.vendorId))));
+  return services.map((service) =>
+    serializeService(service, vendorMap.get(String(service.vendorId)) ?? null),
+  );
 }
 
 /**
@@ -30,23 +45,26 @@ async function attachVendors(services) {
 router.get(
   "/",
   asyncHandler(async (req, res) => {
-    const { search, category, location, sort = "newest" } = req.query;
+    const search = queryString(req.query.search);
+    const category = queryString(req.query.category);
+    const location = queryString(req.query.location);
+    const sort = queryString(req.query.sort) ?? "newest";
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 12));
 
-    const filter = { status: "approved", isActive: true };
+    const filter: ServiceFilter = { status: "approved", isActive: true };
 
     if (search?.trim()) {
       filter.serviceName = { $regex: escapeRegex(search.trim()), $options: "i" };
     }
-    if (category && SERVICE_CATEGORIES.includes(category)) {
+    if (isServiceCategory(category)) {
       filter.category = category;
     }
     if (location?.trim()) {
       filter.location = { $regex: escapeRegex(location.trim()), $options: "i" };
     }
 
-    const sortOptions =
+    const sortOptions: Record<string, 1 | -1> =
       sort === "price_asc"
         ? { price: 1 }
         : sort === "price_desc"
@@ -77,7 +95,7 @@ router.get(
   "/mine",
   requireAuth,
   requireRole("vendor"),
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const services = await Service.find({ vendorId: req.user.id }).sort({ createdAt: -1 });
     res.json({ success: true, data: await attachVendors(services) });
   }),
@@ -90,7 +108,7 @@ router.get(
 router.get(
   "/:id",
   requireAuth,
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       throw ApiError.notFound("That wedding service could not be found.");
     }
@@ -119,7 +137,7 @@ router.post(
   "/",
   requireAuth,
   requireRole("vendor"),
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const body = serviceBodySchema.parse(req.body);
 
     // Free plan: at most 3 active (pending or approved) services.
@@ -154,7 +172,7 @@ router.patch(
   "/:id",
   requireAuth,
   requireRole("vendor"),
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       throw ApiError.notFound("Service not found.");
     }
@@ -195,7 +213,7 @@ router.delete(
   "/:id",
   requireAuth,
   requireRole("vendor"),
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       throw ApiError.notFound("Service not found.");
     }
