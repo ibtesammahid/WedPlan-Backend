@@ -1,19 +1,22 @@
 import express from "express";
 import mongoose from "mongoose";
-import { asyncHandler } from "../utils/asyncHandler.js";
-import { ApiError } from "../utils/ApiError.js";
-import { requireAuth, requireRole } from "../middleware/auth.js";
-import { Booking } from "../models/Booking.js";
-import { Service } from "../models/Service.js";
-import { getDb } from "../config/db.js";
-import { getUsersByIds } from "../utils/users.js";
-import { serializeBooking } from "../utils/serialize.js";
-import { bookingBodySchema, bookingStatusSchema } from "../utils/validators.js";
+import { asyncHandler } from "../utils/asyncHandler";
+import { ApiError } from "../utils/ApiError";
+import { requireAuth, requireRole } from "../middleware/auth";
+import { Booking } from "../models/Booking";
+import { Service } from "../models/Service";
+import { getDb } from "../config/db";
+import { getUsersByIds } from "../utils/users";
+import { serializeBooking } from "../utils/serialize";
+import { bookingBodySchema, bookingStatusSchema } from "../utils/validators";
+import type { AuthenticatedRequest } from "../types";
 
 const router = express.Router();
 
+type BookingDocument = Awaited<ReturnType<typeof Booking.find>>[number];
+
 /** Add service, vendor and customer details to booking documents. */
-async function enrichBookings(bookings) {
+async function enrichBookings(bookings: BookingDocument[]) {
   if (bookings.length === 0) return [];
 
   const db = getDb();
@@ -31,8 +34,8 @@ async function enrichBookings(bookings) {
     const service = serviceMap.get(String(booking.serviceId)) ?? null;
     return serializeBooking(booking, {
       service,
-      vendor: service ? users.get(String(service.vendorId)) : null,
-      customer: users.get(String(booking.customerId)),
+      vendor: service ? users.get(String(service.vendorId)) ?? null : null,
+      customer: users.get(String(booking.customerId)) ?? null,
     });
   });
 }
@@ -45,7 +48,7 @@ router.post(
   "/",
   requireAuth,
   requireRole("customer"),
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const body = bookingBodySchema.parse(req.body);
 
     if (!mongoose.isValidObjectId(body.serviceId)) {
@@ -107,7 +110,7 @@ router.get(
   "/mine",
   requireAuth,
   requireRole("customer"),
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const bookings = await Booking.find({ customerId: req.user.id }).sort({ createdAt: -1 });
     res.json({ success: true, data: await enrichBookings(bookings) });
   }),
@@ -118,7 +121,7 @@ router.get(
   "/vendor",
   requireAuth,
   requireRole("vendor"),
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const bookings = await Booking.find({ vendorId: req.user.id }).sort({ createdAt: -1 });
     res.json({ success: true, data: await enrichBookings(bookings) });
   }),
@@ -128,7 +131,7 @@ router.get(
 router.get(
   "/:id",
   requireAuth,
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw ApiError.notFound("Booking not found.");
 
     const booking = await Booking.findById(req.params.id);
@@ -151,7 +154,7 @@ router.patch(
   "/:id/cancel",
   requireAuth,
   requireRole("customer"),
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw ApiError.notFound("Booking not found.");
 
     const booking = await Booking.findById(req.params.id);
@@ -176,7 +179,7 @@ router.patch(
   "/:id/status",
   requireAuth,
   requireRole("vendor"),
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw ApiError.notFound("Booking not found.");
 
     const body = bookingStatusSchema.parse(req.body);
