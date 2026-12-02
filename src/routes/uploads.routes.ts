@@ -1,7 +1,7 @@
 import express from "express";
 import multer from "multer";
-import { ApiError } from "../utils/ApiError.js";
-import { asyncHandler } from "../utils/asyncHandler.js";
+import { ApiError } from "../utils/ApiError";
+import { asyncHandler } from "../utils/asyncHandler";
 
 const router = express.Router();
 
@@ -15,6 +15,19 @@ const upload = multer({
     callback(null, true);
   },
 });
+
+/** Shape of the subset of the ImgBB response used by this route. */
+interface ImgBbResponse {
+  success?: boolean;
+  data?: {
+    display_url?: string;
+    url?: string;
+    delete_url?: string;
+  };
+  error?: {
+    message?: string;
+  };
+}
 
 /**
  * POST /api/uploads
@@ -35,11 +48,12 @@ router.post(
       );
     }
 
+    // TODO (Backend API): Add IMGBB_API_KEY to backend/.env, or replace this endpoint with your own image storage.
     const form = new FormData();
     form.append("image", req.file.buffer.toString("base64"));
     form.append("name", `wedplan-${Date.now()}`);
 
-    let response;
+    let response: Response;
     try {
       response = await fetch(`https://api.imgbb.com/1/upload?key=${apiKey}`, {
         method: "POST",
@@ -49,7 +63,7 @@ router.post(
       throw new ApiError(502, "Could not reach the image host. Please try again.");
     }
 
-    const result = await response.json().catch(() => null);
+    const result = (await response.json().catch(() => null)) as ImgBbResponse | null;
     if (!response.ok || !result?.success) {
       throw new ApiError(502, result?.error?.message || "Image upload failed. Please try again.");
     }
@@ -57,8 +71,8 @@ router.post(
     res.status(201).json({
       success: true,
       data: {
-        url: result.data.display_url || result.data.url,
-        deleteUrl: result.data.delete_url,
+        url: result.data?.display_url || result.data?.url,
+        deleteUrl: result.data?.delete_url,
       },
     });
   }),
