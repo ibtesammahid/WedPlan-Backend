@@ -1,10 +1,10 @@
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
-import { connectDB, disconnectDB, getDb } from "./config/db.js";
-import { Service } from "./models/Service.js";
-import { Booking } from "./models/Booking.js";
-import { Transaction } from "./models/Transaction.js";
-import { userIdFilter } from "./utils/users.js";
+import { connectDB, disconnectDB, getDb } from "./config/db";
+import { Service } from "./models/Service";
+import { Booking } from "./models/Booking";
+import { Transaction } from "./models/Transaction";
+import { userIdFilter } from "./utils/users";
 
 /**
  * Seed data for development and for the deployed demo.
@@ -13,18 +13,29 @@ import { userIdFilter } from "./utils/users.js";
  * The admin account is created here (never through public registration).
  */
 
-const DAY = 24 * 60 * 60 * 1000;
-const daysFromNow = (days) => new Date(Date.now() + days * DAY);
+type AuthInstance = (typeof import("./auth"))["auth"];
 
-const photo = (id) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=1400&q=80`;
+interface SeedUserInput {
+  name: string;
+  email: string;
+  password: string;
+  role: "vendor" | "customer";
+  businessName?: string;
+}
 
-async function createUser(auth, data) {
+const DAY: number = 24 * 60 * 60 * 1000;
+const daysFromNow = (days: number): Date => new Date(Date.now() + days * DAY);
+
+const photo = (id: string): string =>
+  `https://images.unsplash.com/${id}?auto=format&fit=crop&w=1400&q=80`;
+
+async function createUser(auth: AuthInstance, data: SeedUserInput): Promise<{ id: string }> {
   const result = await auth.api.signUpEmail({ body: data });
   if (!result?.user) throw new Error(`Could not create seed user ${data.email}`);
   return result.user;
 }
 
-export async function seedDatabase({ force = false } = {}) {
+export async function seedDatabase({ force = false }: { force?: boolean } = {}): Promise<boolean> {
   const db = getDb();
   const existingUsers = await db.collection("user").countDocuments();
 
@@ -46,7 +57,7 @@ export async function seedDatabase({ force = false } = {}) {
     ]);
   }
 
-  const { auth } = await import("./auth.js");
+  const { auth } = await import("./auth");
 
   const admin = await createUser(auth, {
     name: "WedPlan Admin",
@@ -305,7 +316,7 @@ if (isDirectRun) {
     .then(() => seedDatabase({ force: process.argv.includes("--force") }))
     .then(() => disconnectDB())
     .then(() => process.exit(0))
-    .catch((error) => {
+    .catch((error: unknown) => {
       console.error("Seed failed:", error);
       process.exit(1);
     });
