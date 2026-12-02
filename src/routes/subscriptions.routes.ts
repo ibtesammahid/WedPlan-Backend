@@ -1,19 +1,24 @@
 import express from "express";
-import { asyncHandler } from "../utils/asyncHandler.js";
-import { ApiError } from "../utils/ApiError.js";
-import { requireAuth, requireRole } from "../middleware/auth.js";
-import { getDb } from "../config/db.js";
-import { userIdFilter } from "../utils/users.js";
-import { Transaction } from "../models/Transaction.js";
+import type Stripe from "stripe";
+import { asyncHandler } from "../utils/asyncHandler";
+import { ApiError } from "../utils/ApiError";
+import { requireAuth, requireRole } from "../middleware/auth";
+import { getDb } from "../config/db";
+import { userIdFilter } from "../utils/users";
+import { Transaction } from "../models/Transaction";
 import {
   stripe,
   PREMIUM_PRICE_CENTS,
   PREMIUM_PRICE_USD,
   PREMIUM_DURATION_DAYS,
-} from "../config/stripe.js";
-import { isPremium } from "../utils/users.js";
+} from "../config/stripe";
+import { isPremium } from "../utils/users";
+import type { AuthenticatedRequest } from "../types";
 
 const router = express.Router();
+
+const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 /**
  * POST /api/subscriptions/checkout
@@ -24,7 +29,7 @@ router.post(
   "/checkout",
   requireAuth,
   requireRole("vendor"),
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     if (!stripe) {
       throw new ApiError(
         503,
@@ -46,9 +51,12 @@ router.post(
       status: "pending",
     });
 
+    // TODO (Payment integration): Replace this Stripe Checkout call with your payment provider if you are not using Stripe.
     const session = await stripe.checkout.sessions.create({
-      mode: "payment",
+      // The pinned Stripe API types no longer expose this legacy field, but the
+      // Checkout endpoint still accepts it and the behaviour must stay the same.
       payment_method_types: ["card"],
+      mode: "payment",
       client_reference_id: req.user.id,
       customer_email: req.user.email,
       line_items: [
@@ -71,7 +79,7 @@ router.post(
       },
       success_url: `${clientUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${clientUrl}/payment/cancel?session_id={CHECKOUT_SESSION_ID}`,
-    });
+    } as unknown as Stripe.Checkout.SessionCreateParams);
 
     transaction.stripeSessionId = session.id;
     await transaction.save();
@@ -88,7 +96,7 @@ router.get(
   "/checkout/:sessionId",
   requireAuth,
   requireRole("vendor"),
-  asyncHandler(async (req, res) => {
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
     const transaction = await Transaction.findOne({
       stripeSessionId: req.params.sessionId,
       vendorId: req.user.id,
@@ -115,27 +123,31 @@ router.get(
  * Mounted with express.raw() in app.js so the signature can be checked.
  */
 export const stripeWebhook = asyncHandler(async (req, res) => {
-  if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) {
-    return res.status(503).json({ success: false, message: "Stripe webhook is not configured." });
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!stripe || !webhookSecret) {
+    res.status(503).json({ success: false, message: "Stripe webhook is not configured." });
+    return;
   }
 
+  // TODO (Payment integration): NEVER activate premium from the success redirect. Only this signature-verified webhook may mark the transaction successful.
   const signature = req.headers["stripe-signature"];
-  let event;
+  let event: Stripe.Event;
 
   try {
     event = stripe.webhooks.constructEvent(
-      req.body,
-      signature,
-      process.env.STRIPE_WEBHOOK_SECRET,
+      req.body as Buffer,
+      typeof signature === "string" ? signature : "",
+      webhookSecret,
     );
   } catch (error) {
-    console.error("Invalid Stripe webhook signature:", error.message);
-    return res.status(400).json({ success: false, message: "Invalid webhook signature." });
+    console.error("Invalid Stripe webhook signature:", errorMessage(error));
+    res.status(400).json({ success: false, message: "Invalid webhook signature." });
+    return;
   }
 
   const db = getDb();
 
-  async function activatePremium(session) {
+  async function activatePremium(session: Stripe.Checkout.Session) {
     if (session.payment_status !== "paid") return;
 
     const transaction =
@@ -144,16 +156,23 @@ export const stripeWebhook = asyncHandler(async (req, res) => {
         ? await Transaction.findById(session.metadata.transactionId)
         : null);
 
-    const vendorId = transaction?.vendorId || session.metadata?.vendorId || session.client_reference_id;
-    if (!vendorId) return;
+    const rawVendorId =
+      transaction?.vendorId || session.metadata?.vendorId || session.client_reference_id;
+    if (!rawVendorId) return;
+    const vendorId = String(rawVendorId);
 
     // Idempotency: if this transaction is already successful, do nothing.
     if (transaction && transaction.status === "success") return;
 
+    const subscriptionId =
+      typeof session.subscription === "string"
+        ? session.subscription
+        : session.subscription?.id ?? null;
+
     if (transaction) {
       transaction.status = "success";
       transaction.stripeSessionId = session.id;
-      transaction.stripeSubscriptionId = session.subscription || null;
+      transaction.stripeSubscriptionId = subscriptionId;
       await transaction.save();
     } else {
       await Transaction.create({
@@ -162,7 +181,7 @@ export const stripeWebhook = asyncHandler(async (req, res) => {
         amount: PREMIUM_PRICE_USD,
         currency: "usd",
         stripeSessionId: session.id,
-        stripeSubscriptionId: session.subscription || null,
+        stripeSubscriptionId: subscriptionId,
         status: "success",
       });
     }
@@ -183,13 +202,16 @@ export const stripeWebhook = asyncHandler(async (req, res) => {
     switch (event.type) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
-        await activatePremium(event.data.object);
+        await activatePremium(event.data.object as Stripe.Checkout.Session);
         break;
 
       case "checkout.session.expired":
       case "checkout.session.async_payment_failed":
         await Transaction.updateOne(
-          { stripeSessionId: event.data.object.id, status: "pending" },
+          {
+            stripeSessionId: (event.data.object as Stripe.Checkout.Session).id,
+            status: "pending",
+          },
           { $set: { status: "failed" } },
         );
         break;
@@ -200,14 +222,15 @@ export const stripeWebhook = asyncHandler(async (req, res) => {
   } catch (error) {
     // Returning 500 makes Stripe retry the webhook.
     console.error("Stripe webhook handling failed:", error);
-    return res.status(500).json({ success: false, message: "Webhook handling failed." });
+    res.status(500).json({ success: false, message: "Webhook handling failed." });
+    return;
   }
 
   res.json({ received: true });
 });
 
 /** Used for a quick config check in development. */
-export function stripeConfigured() {
+export function stripeConfigured(): boolean {
   return Boolean(stripe && process.env.STRIPE_WEBHOOK_SECRET);
 }
 
