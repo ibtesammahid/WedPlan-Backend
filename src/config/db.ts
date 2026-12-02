@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 import { MongoClient } from "mongodb";
+import type { MongoMemoryServer } from "mongodb-memory-server";
+import type { Database } from "../types";
 
 /**
  * Database connection.
@@ -11,16 +13,22 @@ import { MongoClient } from "mongodb";
  * Both point at the same database.
  */
 
-let mongoClient = null;
-let mongoDb = null;
-let memoryServer = null;
+interface DatabaseConnection {
+  client: MongoClient | null;
+  db: Database;
+  memoryServer: MongoMemoryServer | null;
+}
 
-export async function connectDB() {
+let mongoClient: MongoClient | null = null;
+let mongoDb: Database | null = null;
+let memoryServer: MongoMemoryServer | null = null;
+
+export async function connectDB(): Promise<DatabaseConnection> {
   if (mongoDb) {
     return { client: mongoClient, db: mongoDb, memoryServer };
   }
 
-  let uri = process.env.MONGODB_URI?.trim();
+  let uri: string | undefined = process.env.MONGODB_URI?.trim();
 
   // In development we can run without installing MongoDB by using an
   // in-memory server. Data disappears when the server stops.
@@ -35,28 +43,30 @@ export async function connectDB() {
     console.log("Using in-memory MongoDB (development only — data resets on restart)");
   }
 
-  mongoClient = new MongoClient(uri);
-  await mongoClient.connect();
-  mongoDb = mongoClient.db();
+  const client = new MongoClient(uri);
+  mongoClient = client;
+  await client.connect();
+  const db: Database = client.db();
+  mongoDb = db;
 
   await mongoose.connect(uri);
 
   console.log(`MongoDB connected: ${mongoose.connection.host}/${mongoose.connection.name}`);
-  return { client: mongoClient, db: mongoDb, memoryServer };
+  return { client, db, memoryServer };
 }
 
-export function getDb() {
+export function getDb(): Database {
   if (!mongoDb) {
     throw new Error("Database is not connected yet. Call connectDB() first.");
   }
   return mongoDb;
 }
 
-export function getMongoClient() {
+export function getMongoClient(): MongoClient | null {
   return mongoClient;
 }
 
-export async function disconnectDB() {
+export async function disconnectDB(): Promise<void> {
   await mongoose.disconnect();
   if (mongoClient) await mongoClient.close();
   if (memoryServer) await memoryServer.stop();
@@ -65,6 +75,6 @@ export async function disconnectDB() {
   memoryServer = null;
 }
 
-export function hasMemoryServer() {
+export function hasMemoryServer(): boolean {
   return Boolean(memoryServer);
 }
