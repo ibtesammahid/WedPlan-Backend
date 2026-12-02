@@ -4,12 +4,13 @@
   "description": "WedPlan - Wedding Planning Platform API",
   "private": true,
   "type": "module",
-  "main": "src/server.js",
+  "main": "src/server.ts",
   "scripts": {
-    "dev": "nodemon src/server.js",
-    "start": "node src/server.js",
-    "seed": "node src/seed.js",
-    "seed:force": "node src/seed.js --force"
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "seed": "tsx src/seed.ts",
+    "seed:force": "tsx src/seed.ts --force",
+    "typecheck": "tsc --noEmit"
   },
   "engines": {
     "node": ">=20"
@@ -31,10 +32,18 @@
     "morgan": "^1.12.1",
     "multer": "^2.5.0",
     "stripe": "^23.2.0",
+    "tsx": "^4.23.15",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/morgan": "^1.9.10",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^26.6.11",
     "mongodb-memory-server": "^11.4.0",
-    "nodemon": "^3.1.14"
+    "typescript": "^7.0.2"
   }
 }
