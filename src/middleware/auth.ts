@@ -1,7 +1,10 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
-import { getDb } from "../config/db.js";
-import { ApiError } from "../utils/ApiError.js";
-import { findUserById, isPremium, publicUser } from "../utils/users.js";
+import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import type { NextFunction, Request, RequestHandler, Response } from "express";
+import type { Document as MongoDocument, Filter } from "mongodb";
+import { getDb } from "../config/db";
+import { ApiError } from "../utils/ApiError";
+import { findUserById, isPremium, publicUser } from "../utils/users";
+import type { AuthenticatedRequest, Role } from "../types";
 
 /**
  * JWT verification middleware.
@@ -11,11 +14,15 @@ import { findUserById, isPremium, publicUser } from "../utils/users.js";
  * user from MongoDB so role and blocked status are always current.
  */
 
-const API_URL = process.env.API_URL || `http://localhost:${process.env.PORT || 5000}`;
+const API_URL: string = process.env.API_URL || `http://localhost:${process.env.PORT || 5000}`;
 
 const JWKS = createRemoteJWKSet(new URL(`${API_URL}/api/auth/jwks`));
 
-export async function requireAuth(req, _res, next) {
+function isExpiredJwt(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ERR_JWT_EXPIRED";
+}
+
+export async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
     const header = req.headers.authorization || "";
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : null;
@@ -24,7 +31,7 @@ export async function requireAuth(req, _res, next) {
       throw ApiError.unauthorized("Please sign in to continue.");
     }
 
-    let payload;
+    let payload: JWTPayload;
     try {
       const verified = await jwtVerify(token, JWKS, {
         issuer: API_URL,
@@ -32,7 +39,7 @@ export async function requireAuth(req, _res, next) {
       });
       payload = verified.payload;
     } catch (error) {
-      const expired = error?.code === "ERR_JWT_EXPIRED";
+      const expired = isExpiredJwt(error);
       throw ApiError.unauthorized(
         expired ? "Your session has expired. Please sign in again." : "Invalid authentication token.",
       );
@@ -46,9 +53,10 @@ export async function requireAuth(req, _res, next) {
 
     // Lazily expire premium when the paid period ends.
     if (user.subscriptionPlan === "premium" && !isPremium(user)) {
+      const userFilter = { _id: user._id } as unknown as Filter<MongoDocument>;
       await db
         .collection("user")
-        .updateOne({ _id: user._id }, { $set: { subscriptionPlan: "free", updatedAt: new Date() } });
+        .updateOne(userFilter, { $set: { subscriptionPlan: "free", updatedAt: new Date() } });
     }
 
     const safe = publicUser({
@@ -56,7 +64,7 @@ export async function requireAuth(req, _res, next) {
       subscriptionPlan: isPremium(user) ? "premium" : "free",
     });
 
-    req.user = safe;
+    (req as AuthenticatedRequest).user = safe;
     next();
   } catch (error) {
     next(error);
@@ -64,10 +72,11 @@ export async function requireAuth(req, _res, next) {
 }
 
 /** Allow only the given roles. Must run after requireAuth. */
-export function requireRole(...roles) {
-  return (req, _res, next) => {
-    if (!req.user) return next(ApiError.unauthorized("Please sign in to continue."));
-    if (!roles.includes(req.user.role)) {
+export function requireRole(...roles: Role[]): RequestHandler {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    const user = (req as AuthenticatedRequest).user;
+    if (!user) return next(ApiError.unauthorized("Please sign in to continue."));
+    if (!roles.includes(user.role)) {
       return next(ApiError.forbidden("You do not have permission to perform this action."));
     }
     next();
