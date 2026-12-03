@@ -67,20 +67,21 @@ Admin accounts are created only by the seed script. Public sign-up accepts `cust
 
 ## Payment integration
 
-The Premium button calls the Next.js route handler `POST /api/checkout_session`. That route
-records a pending transaction through `POST /api/subscriptions/pending`, then creates the Stripe
-Checkout session.
+The project defaults to a **built-in demo checkout** so the Premium flow works without Stripe.
+Set `PAYMENT_MODE=demo` in `.env` (and `NEXT_PUBLIC_PAYMENT_MODE=demo` in
+`frontend/.env.local`).
 
-1. Add the same `STRIPE_SECRET_KEY=sk_test_...` to `.env` (and to `frontend/.env.local`).
-2. Forward webhooks locally:
+1. The Premium button calls the Next.js route handler `POST /api/checkout_session`.
+2. Demo mode creates a pending transaction through `POST /api/subscriptions/demo/start` and
+   returns the internal `/payment/demo` page.
+3. The demo card form calls `POST /api/subscriptions/demo/complete`, which marks the transaction
+   successful and grants 30 days of Premium. No real money moves.
 
-   ```bash
-   stripe listen --forward-to localhost:5000/api/webhooks/stripe
-   ```
-
-3. Add the printed `whsec_...` value as `STRIPE_WEBHOOK_SECRET` and restart the API.
-4. A checkout creates a `pending` transaction. Premium is granted only when the
-   signature-verified webhook marks the transaction as successful.
+To use real Stripe test mode instead, set `PAYMENT_MODE=stripe`, add
+`STRIPE_SECRET_KEY=sk_test_...` to `.env`, forward webhooks with
+`stripe listen --forward-to localhost:5000/api/webhooks/stripe`, and add the printed
+`whsec_...` value as `STRIPE_WEBHOOK_SECRET`. In Stripe mode, Premium is granted only when the
+signature-verified webhook marks the transaction as successful.
 
 The integration seams are marked with `TODO (Backend API)` and `TODO (Payment integration)`
 comments in `src/`.
@@ -101,8 +102,11 @@ comments in `src/`.
 | PATCH | `/api/bookings/:id/status` | Vendor (pending only) |
 | GET / PATCH | `/api/users/me` | Signed-in user |
 | POST | `/api/uploads` | Public image upload to ImgBB |
-| POST | `/api/subscriptions/pending` | Vendor (used by the Next.js checkout route) |
-| POST | `/api/subscriptions/checkout` | Vendor |
+| POST | `/api/subscriptions/pending` | Vendor (used by the Next.js Stripe checkout route) |
+| POST | `/api/subscriptions/demo/start` | Vendor (demo mode) |
+| POST | `/api/subscriptions/demo/complete` | Vendor (own demo transaction) |
+| POST | `/api/subscriptions/demo/cancel` | Vendor (own demo transaction) |
+| POST | `/api/subscriptions/checkout` | Vendor (Stripe mode) |
 | GET | `/api/subscriptions/checkout/:sessionId` | Vendor (own transaction) |
 | POST | `/api/webhooks/stripe` | Stripe signature only |
 | GET | `/api/admin/stats`, `/users`, `/services`, `/transactions` | Admin |
@@ -117,8 +121,10 @@ comments in `src/`.
 - Health check: `/api/health`
 - Set all required variables, point `MONGODB_URI` at MongoDB Atlas, set `API_URL` to the deployed
   API URL, and set `CLIENT_URL` to the deployed frontend URL.
-- Add the production Stripe webhook at `https://YOUR-API-DOMAIN/api/webhooks/stripe` for
-  `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
-  `checkout.session.expired`, and `checkout.session.async_payment_failed`.
+- Set `PAYMENT_MODE=demo` for the built-in demo checkout (no Stripe keys needed).
+- Only for Stripe mode, add the production webhook at
+  `https://YOUR-API-DOMAIN/api/webhooks/stripe` for `checkout.session.completed`,
+  `checkout.session.async_payment_succeeded`, `checkout.session.expired`, and
+  `checkout.session.async_payment_failed`.
 
 Repository: https://github.com/ibtesammahid/WedPlan-Backend
