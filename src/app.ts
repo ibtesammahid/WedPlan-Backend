@@ -1,4 +1,5 @@
 import express, { type Request, type Response } from "express";
+import { randomUUID } from "node:crypto";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
@@ -87,6 +88,7 @@ const isObjectId = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f\d]{24}$/i.test(value);
 
 const blockSchema = z.object({ isBlocked: z.boolean() });
+const demoSessionSchema = z.object({ sessionId: z.string().min(1) });
 
 /** Add vendor details to a list of service documents. */
 async function attachVendors(services: ServiceDocument[]) {
@@ -814,6 +816,145 @@ app.post(
       success: true,
       data: { transactionId: String(transaction._id) },
     });
+  }),
+);
+
+// ── Demo payments (no real money) ────────────────────────────────────────────
+
+/**
+ * Demo payments are the default so the project can show a complete Premium
+ * checkout without Stripe keys or real cards. Set PAYMENT_MODE=stripe to use
+ * the real Stripe Checkout routes instead.
+ */
+const isDemoPaymentMode = (): boolean =>
+  (process.env.PAYMENT_MODE ?? "demo").toLowerCase() !== "stripe";
+
+/**
+ * POST /api/subscriptions/demo/start
+ * Creates a pending Premium purchase for the built-in demo checkout.
+ * No payment provider is contacted and no card is charged.
+ */
+app.post(
+  "/api/subscriptions/demo/start",
+  requireAuth,
+  requireRole("vendor"),
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    if (!isDemoPaymentMode()) {
+      throw ApiError.notFound("Demo checkout is turned off.");
+    }
+
+    if (isPremium(req.user)) {
+      throw ApiError.badRequest("You already have an active Premium subscription.");
+    }
+
+    // Demo mode reuses stripeSessionId as a generic provider session id so the
+    // existing success-page polling endpoint keeps working unchanged.
+    const sessionId = `demo_${randomUUID().replace(/-/g, "")}`;
+
+    const transaction = await Transaction.create({
+      vendorId: req.user.id,
+      plan: "premium",
+      amount: PREMIUM_PRICE_USD,
+      currency: "usd",
+      stripeSessionId: sessionId,
+      status: "pending",
+    });
+
+    res.status(201).json({
+      success: true,
+      data: {
+        sessionId,
+        transactionId: String(transaction._id),
+        amount: PREMIUM_PRICE_USD,
+        currency: "usd",
+      },
+    });
+  }),
+);
+
+/**
+ * POST /api/subscriptions/demo/complete
+ * Simulates the payment provider's server-to-server confirmation. Only the
+ * signed-in vendor who owns the pending demo session can complete it.
+ */
+app.post(
+  "/api/subscriptions/demo/complete",
+  requireAuth,
+  requireRole("vendor"),
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    if (!isDemoPaymentMode()) {
+      throw ApiError.notFound("Demo checkout is turned off.");
+    }
+
+    const { sessionId } = demoSessionSchema.parse(req.body);
+
+    const transaction = await Transaction.findOne({
+      stripeSessionId: sessionId,
+      vendorId: req.user.id,
+    });
+
+    if (!transaction) {
+      throw ApiError.notFound("Demo checkout session not found.");
+    }
+
+    // Idempotency: a repeated click must not create a second Premium period.
+    if (transaction.status === "success") {
+      res.json({ success: true, data: transactionPayload(transaction, sessionId) });
+      return;
+    }
+
+    if (transaction.status !== "pending") {
+      throw ApiError.badRequest("This demo checkout is no longer pending.");
+    }
+
+    transaction.status = "success";
+    await transaction.save();
+
+    const expiresAt = new Date(Date.now() + PREMIUM_DURATION_DAYS * 24 * 60 * 60 * 1000);
+    await getDb().collection("user").updateOne(userIdFilter(req.user.id), {
+      $set: {
+        subscriptionPlan: "premium",
+        subscriptionExpiresAt: expiresAt,
+        updatedAt: new Date(),
+      },
+    });
+
+    console.log(`Demo payment approved for vendor ${req.user.id} (session ${sessionId})`);
+
+    res.json({ success: true, data: transactionPayload(transaction, sessionId) });
+  }),
+);
+
+/**
+ * POST /api/subscriptions/demo/cancel
+ * Marks an unfinished demo checkout as failed when the vendor cancels.
+ */
+app.post(
+  "/api/subscriptions/demo/cancel",
+  requireAuth,
+  requireRole("vendor"),
+  asyncHandler<AuthenticatedRequest>(async (req, res) => {
+    if (!isDemoPaymentMode()) {
+      throw ApiError.notFound("Demo checkout is turned off.");
+    }
+
+    const { sessionId } = demoSessionSchema.parse(req.body);
+
+    const transaction = await Transaction.findOne({
+      stripeSessionId: sessionId,
+      vendorId: req.user.id,
+    });
+
+    if (!transaction) {
+      throw ApiError.notFound("Demo checkout session not found.");
+    }
+
+    if (transaction.status === "pending") {
+      transaction.status = "failed";
+      await transaction.save();
+    }
+
+    res.json({ success: true, data: transactionPayload(transaction, sessionId) });
   }),
 );
 
