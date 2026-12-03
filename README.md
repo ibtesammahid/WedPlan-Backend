@@ -11,6 +11,8 @@ TypeScript API for WedPlan, a role-based wedding services marketplace.
 - Stripe Checkout test mode with signature-verified webhooks
 - ImgBB server-side image upload
 
+All API routes are defined inline in `src/app.ts`, with a comment above each endpoint.
+
 ## Local setup
 
 ```bash
@@ -65,7 +67,11 @@ Admin accounts are created only by the seed script. Public sign-up accepts `cust
 
 ## Payment integration
 
-1. Add `STRIPE_SECRET_KEY=sk_test_...` to `.env`.
+The Premium button calls the Next.js route handler `POST /api/checkout_session`. That route
+records a pending transaction through `POST /api/subscriptions/pending`, then creates the Stripe
+Checkout session.
+
+1. Add the same `STRIPE_SECRET_KEY=sk_test_...` to `.env` (and to `frontend/.env.local`).
 2. Forward webhooks locally:
 
    ```bash
@@ -95,6 +101,7 @@ comments in `src/`.
 | PATCH | `/api/bookings/:id/status` | Vendor (pending only) |
 | GET / PATCH | `/api/users/me` | Signed-in user |
 | POST | `/api/uploads` | Public image upload to ImgBB |
+| POST | `/api/subscriptions/pending` | Vendor (used by the Next.js checkout route) |
 | POST | `/api/subscriptions/checkout` | Vendor |
 | GET | `/api/subscriptions/checkout/:sessionId` | Vendor (own transaction) |
 | POST | `/api/webhooks/stripe` | Stripe signature only |
