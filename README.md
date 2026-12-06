@@ -119,8 +119,11 @@ comments in `src/`.
 
 ## Deployment
 
-- Build command: `npm install`
-- Start command: `npm start`
+Deploys to Vercel as a serverless function. `api/index.ts` connects to MongoDB once per instance
+and reuses the Express app, and `vercel.json` rewrites every path to that function.
+
+- Root directory: repository root
+- Framework preset: Other
 - Health check: `/api/health`
 - Set all required variables, point `MONGODB_URI` at MongoDB Atlas, set `API_URL` to the deployed
   API URL, and set `CLIENT_URL` to the deployed frontend URL.

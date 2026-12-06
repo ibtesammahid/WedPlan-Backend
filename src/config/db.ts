@@ -37,7 +37,12 @@ export async function connectDB(): Promise<DatabaseConnection> {
       throw new Error("MONGODB_URI is required in production");
     }
 
-    const { MongoMemoryServer } = await import("mongodb-memory-server");
+    // Use a variable specifier so bundlers do not try to package this
+    // development-only dependency into the production serverless function.
+    const memoryModule = "mongodb-memory-server";
+    const { MongoMemoryServer } = (await import(
+      memoryModule
+    )) as typeof import("mongodb-memory-server");
     memoryServer = await MongoMemoryServer.create();
     uri = memoryServer.getUri("wedplan");
     console.log("Using in-memory MongoDB (development only — data resets on restart)");
