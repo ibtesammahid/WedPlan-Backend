@@ -141,6 +141,71 @@ function transactionPayload(transaction: TransactionDocument, sessionId: string)
   };
 }
 
+/**
+ * Mark a Stripe Checkout session as paid and grant Premium.
+ *
+ * Both the verified webhook and the success-page status check call this. The
+ * caller must pass a session that Stripe reports as paid, so the success
+ * redirect alone can never unlock Premium.
+ */
+async function activatePremiumForSession(
+  session: Stripe.Checkout.Session,
+): Promise<TransactionDocument | null> {
+  if (session.payment_status !== "paid") return null;
+
+  const db = getDb();
+  const metadataTransactionId = session.metadata?.transactionId;
+
+  // Frontend-created sessions store the transaction id in metadata; sessions
+  // created by the backend link it through stripeSessionId.
+  const existing =
+    (await Transaction.findOne({ stripeSessionId: session.id })) ??
+    (isObjectId(metadataTransactionId)
+      ? await Transaction.findById(metadataTransactionId)
+      : null);
+
+  const rawVendorId =
+    existing?.vendorId || session.metadata?.vendorId || session.client_reference_id;
+  if (!rawVendorId) return null;
+
+  const vendorId = String(rawVendorId);
+
+  // Idempotency: a repeated poll or webhook must not extend Premium twice.
+  if (existing?.status === "success") return existing;
+
+  const subscriptionId =
+    typeof session.subscription === "string"
+      ? session.subscription
+      : session.subscription?.id ?? null;
+
+  const transaction =
+    existing ??
+    new Transaction({
+      vendorId,
+      plan: "premium",
+      amount: PREMIUM_PRICE_USD,
+      currency: "usd",
+      status: "pending",
+    });
+
+  transaction.status = "success";
+  transaction.stripeSessionId = session.id;
+  transaction.stripeSubscriptionId = subscriptionId;
+  await transaction.save();
+
+  const expiresAt = new Date(Date.now() + PREMIUM_DURATION_DAYS * 24 * 60 * 60 * 1000);
+  await db.collection("user").updateOne(userIdFilter(vendorId), {
+    $set: {
+      subscriptionPlan: "premium",
+      subscriptionExpiresAt: expiresAt,
+      updatedAt: new Date(),
+    },
+  });
+
+  console.log(`Premium activated for vendor ${vendorId} (session ${session.id})`);
+  return transaction;
+}
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -169,9 +234,11 @@ interface ImgBbResponse {
 
 /**
  * POST /api/webhooks/stripe
- * Stripe sends verified events here. This is the ONLY place premium access is
- * granted. The route is mounted with express.raw() so the signature can be
- * checked before any JSON parsing happens.
+ * Optional Stripe webhook. When a signing secret is configured, verified events
+ * grant Premium immediately. The success-page status check can also confirm a
+ * paid session through the Stripe API, so this webhook is not required.
+ * The route is mounted with express.raw() so the signature can be checked
+ * before any JSON parsing happens.
  */
 async function handleStripeWebhook(req: Request, res: Response): Promise<void> {
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -180,7 +247,7 @@ async function handleStripeWebhook(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // TODO (Payment integration): NEVER activate premium from the success redirect. Only this signature-verified webhook may mark the transaction successful.
+  // TODO (Payment integration): NEVER activate premium from the success redirect. Only a signature-verified webhook or a session that Stripe reports as paid may mark the transaction successful.
   const signature = req.headers["stripe-signature"];
   let event: Stripe.Event;
 
@@ -196,64 +263,11 @@ async function handleStripeWebhook(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const db = getDb();
-
-  async function activatePremium(session: Stripe.Checkout.Session) {
-    if (session.payment_status !== "paid") return;
-
-    const transaction =
-      (await Transaction.findOne({ stripeSessionId: session.id })) ??
-      (session.metadata?.transactionId
-        ? await Transaction.findById(session.metadata.transactionId)
-        : null);
-
-    const rawVendorId =
-      transaction?.vendorId || session.metadata?.vendorId || session.client_reference_id;
-    if (!rawVendorId) return;
-    const vendorId = String(rawVendorId);
-
-    // Idempotency: if this transaction is already successful, do nothing.
-    if (transaction && transaction.status === "success") return;
-
-    const subscriptionId =
-      typeof session.subscription === "string"
-        ? session.subscription
-        : session.subscription?.id ?? null;
-
-    if (transaction) {
-      transaction.status = "success";
-      transaction.stripeSessionId = session.id;
-      transaction.stripeSubscriptionId = subscriptionId;
-      await transaction.save();
-    } else {
-      await Transaction.create({
-        vendorId,
-        plan: "premium",
-        amount: PREMIUM_PRICE_USD,
-        currency: "usd",
-        stripeSessionId: session.id,
-        stripeSubscriptionId: subscriptionId,
-        status: "success",
-      });
-    }
-
-    const expiresAt = new Date(Date.now() + PREMIUM_DURATION_DAYS * 24 * 60 * 60 * 1000);
-    await db.collection("user").updateOne(userIdFilter(String(vendorId)), {
-      $set: {
-        subscriptionPlan: "premium",
-        subscriptionExpiresAt: expiresAt,
-        updatedAt: new Date(),
-      },
-    });
-
-    console.log(`Premium activated for vendor ${vendorId} (session ${session.id})`);
-  }
-
   try {
     switch (event.type) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
-        await activatePremium(event.data.object as Stripe.Checkout.Session);
+        await activatePremiumForSession(event.data.object as Stripe.Checkout.Session);
         break;
 
       case "checkout.session.expired":
@@ -822,12 +836,11 @@ app.post(
 // ── Demo payments (no real money) ────────────────────────────────────────────
 
 /**
- * Demo payments are the default so the project can show a complete Premium
- * checkout without Stripe keys or real cards. Set PAYMENT_MODE=stripe to use
- * the real Stripe Checkout routes instead.
+ * Real Stripe Checkout is the default. Set PAYMENT_MODE=demo to use the
+ * built-in simulated checkout instead (no Stripe keys or cards needed).
  */
 const isDemoPaymentMode = (): boolean =>
-  (process.env.PAYMENT_MODE ?? "demo").toLowerCase() !== "stripe";
+  (process.env.PAYMENT_MODE ?? "stripe").toLowerCase() === "demo";
 
 /**
  * POST /api/subscriptions/demo/start
@@ -1028,7 +1041,9 @@ app.post(
 
 /**
  * GET /api/subscriptions/checkout/:sessionId
- * The success page polls this. It only reports what the webhook has written.
+ * The success page polls this. When a session is still pending, the server asks
+ * Stripe whether the payment succeeded before granting Premium. No webhook is
+ * required, and the redirect alone never unlocks the plan.
  */
 app.get(
   "/api/subscriptions/checkout/:sessionId",
@@ -1045,13 +1060,37 @@ app.get(
     });
 
     if (transaction) {
+      // Backend-created checkouts already link their pending transaction to the
+      // Stripe session id. Confirm with Stripe before reporting success.
+      if (transaction.status === "pending" && stripe) {
+        try {
+          const session = await stripe.checkout.sessions.retrieve(sessionId);
+
+          if (session.payment_status === "paid") {
+            const confirmed = await activatePremiumForSession(session);
+            res.json({
+              success: true,
+              data: transactionPayload(confirmed ?? transaction, sessionId),
+            });
+            return;
+          }
+
+          if (session.status === "expired") {
+            transaction.status = "failed";
+            await transaction.save();
+          }
+        } catch {
+          // Stripe is unreachable: keep the stored status and let the page retry.
+        }
+      }
+
       res.json({ success: true, data: transactionPayload(transaction, sessionId) });
       return;
     }
 
     // Frontend-created checkouts (/api/checkout_session) store the pending
     // transaction id in Stripe metadata instead. Ask Stripe who owns the
-    // session before showing anything, then report the webhook-written status.
+    // session before showing anything, then confirm the paid status with Stripe.
     if (!stripe) throw ApiError.notFound("Transaction not found.");
 
     let session: Stripe.Checkout.Session;
@@ -1072,18 +1111,41 @@ app.get(
       : null;
 
     if (linked) {
-      // Keep a stale pending row honest once Stripe has expired the session.
-      if (linked.status === "pending" && session.status === "expired") {
-        linked.status = "failed";
-        await linked.save();
+      if (linked.status === "pending") {
+        if (session.payment_status === "paid") {
+          // Stripe confirms the card was charged. This is the server-side
+          // confirmation that replaces the webhook in this project.
+          const confirmed = await activatePremiumForSession(session);
+          res.json({
+            success: true,
+            data: transactionPayload(confirmed ?? linked, sessionId),
+          });
+          return;
+        }
+
+        // Keep a stale pending row honest once Stripe has expired the session.
+        if (session.status === "expired") {
+          linked.status = "failed";
+          await linked.save();
+        }
       }
 
       res.json({ success: true, data: transactionPayload(linked, sessionId) });
       return;
     }
 
-    // The webhook has not written a transaction yet. Report pending so the
-    // success page keeps polling instead of claiming Premium from a redirect.
+    // No transaction was linked yet (for example, an older checkout). If Stripe
+    // says it is paid, record it and activate Premium now.
+    if (session.payment_status === "paid") {
+      const confirmed = await activatePremiumForSession(session);
+      if (confirmed) {
+        res.json({ success: true, data: transactionPayload(confirmed, sessionId) });
+        return;
+      }
+    }
+
+    // The payment has not been confirmed yet. Report pending so the success
+    // page keeps polling instead of claiming Premium from a redirect.
     res.json({
       success: true,
       data: {

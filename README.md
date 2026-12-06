@@ -8,7 +8,7 @@ TypeScript API for WedPlan, a role-based wedding services marketplace.
 - MongoDB / MongoDB Atlas via the native driver and Mongoose models
 - Better Auth with email/password and optional Google login
 - JWT access tokens verified against Better Auth's JWKS endpoint
-- Stripe Checkout test mode with signature-verified webhooks
+- Stripe Checkout test mode with server-side payment confirmation (optional webhooks)
 - ImgBB server-side image upload
 
 All API routes are defined inline in `src/app.ts`, with a comment above each endpoint.
@@ -49,7 +49,7 @@ npm run seed:force # reset and seed demo data
 | `GOOGLE_CLIENT_ID` | No | Google OAuth client ID. |
 | `GOOGLE_CLIENT_SECRET` | No | Google OAuth client secret. |
 | `STRIPE_SECRET_KEY` | Premium checkout | Stripe test secret, e.g. `sk_test_...`. |
-| `STRIPE_WEBHOOK_SECRET` | Premium checkout | Webhook signing secret, e.g. `whsec_...`. |
+| `STRIPE_WEBHOOK_SECRET` | Optional | Webhook signing secret, e.g. `whsec_...`. Only for immediate webhook confirmation. |
 | `IMGBB_API_KEY` | Image uploads | ImgBB API key. Uploads return HTTP 503 without it. |
 | `AUTO_SEED` | No | Set to `false` to disable automatic development seeding. |
 
@@ -67,21 +67,24 @@ Admin accounts are created only by the seed script. Public sign-up accepts `cust
 
 ## Payment integration
 
-The project defaults to a **built-in demo checkout** so the Premium flow works without Stripe.
-Set `PAYMENT_MODE=demo` in `.env` (and `NEXT_PUBLIC_PAYMENT_MODE=demo` in
-`frontend/.env.local`).
+The default flow is real Stripe Checkout in test mode. Set `PAYMENT_MODE=stripe` in `.env` and
+`NEXT_PUBLIC_PAYMENT_MODE=stripe` in `frontend/.env.local`, then add
+`STRIPE_SECRET_KEY=sk_test_...` to `.env`.
 
 1. The Premium button calls the Next.js route handler `POST /api/checkout_session`.
-2. Demo mode creates a pending transaction through `POST /api/subscriptions/demo/start` and
-   returns the internal `/payment/demo` page.
-3. The demo card form calls `POST /api/subscriptions/demo/complete`, which marks the transaction
-   successful and grants 30 days of Premium. No real money moves.
+2. That route records a pending transaction through `POST /api/subscriptions/pending` and creates
+   the Stripe Checkout session. Premium is not granted here.
+3. Stripe redirects to `/payment/success`, which polls
+   `GET /api/subscriptions/checkout/:sessionId`.
+4. If the transaction is still pending, the API retrieves the session from Stripe and activates
+   30 days of Premium only when `payment_status` is `paid`.
 
-To use real Stripe test mode instead, set `PAYMENT_MODE=stripe`, add
-`STRIPE_SECRET_KEY=sk_test_...` to `.env`, forward webhooks with
-`stripe listen --forward-to localhost:5000/api/webhooks/stripe`, and add the printed
-`whsec_...` value as `STRIPE_WEBHOOK_SECRET`. In Stripe mode, Premium is granted only when the
-signature-verified webhook marks the transaction as successful.
+A webhook is **not** required. If `STRIPE_WEBHOOK_SECRET` is configured, verified
+`checkout.session.completed` / `checkout.session.async_payment_succeeded` events also grant
+Premium.
+
+To use the built-in demo instead, set `PAYMENT_MODE=demo`; the internal `/payment/demo` page calls
+`POST /api/subscriptions/demo/complete` and no real money moves.
 
 The integration seams are marked with `TODO (Backend API)` and `TODO (Payment integration)`
 comments in `src/`.
@@ -121,8 +124,8 @@ comments in `src/`.
 - Health check: `/api/health`
 - Set all required variables, point `MONGODB_URI` at MongoDB Atlas, set `API_URL` to the deployed
   API URL, and set `CLIENT_URL` to the deployed frontend URL.
-- Set `PAYMENT_MODE=demo` for the built-in demo checkout (no Stripe keys needed).
-- Only for Stripe mode, add the production webhook at
+- Set `PAYMENT_MODE=stripe` (default) and `STRIPE_SECRET_KEY` for Stripe Checkout.
+- A webhook is optional. To add one, use the production endpoint
   `https://YOUR-API-DOMAIN/api/webhooks/stripe` for `checkout.session.completed`,
   `checkout.session.async_payment_succeeded`, `checkout.session.expired`, and
   `checkout.session.async_payment_failed`.
