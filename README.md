@@ -128,6 +128,11 @@ cold start (before Better Auth loads), and `vercel.json` pins the Express preset
 - Health check: `/api/health`
 - Set all required variables, point `MONGODB_URI` at MongoDB Atlas, set `API_URL` to the deployed
   API URL, and set `CLIENT_URL` to the deployed frontend URL.
+- Google sign-in: in Google Cloud Console → Credentials → your OAuth 2.0 Client, add
+  `YOUR_API_URL/api/auth/callback/google` as an Authorized redirect URI and the frontend origin as
+  an Authorized JavaScript origin. If the OAuth consent screen is in Testing mode, add each Google
+  account as a test user. Without the matching redirect URI Google shows
+  `Error 400: redirect_uri_mismatch`.
 - Set `PAYMENT_MODE=stripe` (default) and `STRIPE_SECRET_KEY` for Stripe Checkout.
 - A webhook is optional. To add one, use the production endpoint
   `https://YOUR-API-DOMAIN/api/webhooks/stripe` for `checkout.session.completed`,
