@@ -71,7 +71,7 @@ export const errorHandler: ErrorRequestHandler = (
     statusCode = 400;
     message =
       err.code === "LIMIT_FILE_SIZE"
-        ? "Image is too large. Maximum size is 5 MB."
+        ? "Image is too large. Maximum size is 4 MB."
         : `Upload failed: ${err.message}`;
   }
 

@@ -7,7 +7,7 @@ import rateLimit from "express-rate-limit";
 import mongoose, { type Model, type QueryFilter } from "mongoose";
 import { z } from "zod";
 import multer from "multer";
-import type { Document, Filter } from "mongodb";
+import { ObjectId, type Document, type Filter } from "mongodb";
 import type Stripe from "stripe";
 import { toNodeHandler } from "better-auth/node";
 import { asyncHandler } from "./utils/asyncHandler.js";
@@ -212,9 +212,13 @@ async function activatePremiumForSession(
   return transaction;
 }
 
+// Vercel rejects request bodies over 4.5 MB before the function even runs, so
+// keep uploads comfortably below that.
+const UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: UPLOAD_MAX_BYTES },
   fileFilter: (_req, file, callback) => {
     if (!file.mimetype.startsWith("image/")) {
       return callback(new ApiError(400, "Only image files are allowed."));
@@ -233,7 +237,32 @@ interface ImgBbResponse {
   };
   error?: {
     message?: string;
+    code?: number;
   };
+}
+
+/**
+ * Store an uploaded image in MongoDB and return a URL that serves it back.
+ * This is the fallback used when ImgBB is not configured or rejects the upload,
+ * so creating an account never fails just because the photo could not be hosted.
+ */
+async function storeImageInDatabase(file: {
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
+}): Promise<string> {
+  const db = getDb();
+  const result = await db.collection("uploads").insertOne({
+    contentType: file.mimetype,
+    size: file.size,
+    // Base64 keeps the stored value a plain string, which the driver returns
+    // untouched on read.
+    data: file.buffer.toString("base64"),
+    createdAt: new Date(),
+  });
+
+  const baseUrl = process.env.API_URL || `http://localhost:${process.env.PORT || 5000}`;
+  return `${baseUrl}/api/uploads/${String(result.insertedId)}`;
 }
 
 // ── Stripe webhook handler ───────────────────────────────────────────────────
@@ -762,6 +791,8 @@ app.patch(
  * POST /api/uploads
  * Accepts an image file and uploads it to ImgBB, returning a hosted URL.
  * Public because the sign-up form needs it before the user has an account.
+ * If ImgBB is unavailable or its key is rejected, the image is stored in the
+ * database instead so the caller still gets a working URL.
  */
 app.post(
   "/api/uploads",
@@ -770,40 +801,61 @@ app.post(
     if (!req.file) throw ApiError.badRequest("Choose an image file to upload.");
 
     const apiKey = process.env.IMGBB_API_KEY;
-    if (!apiKey) {
-      throw new ApiError(
-        503,
-        "Image uploads are not configured. Add IMGBB_API_KEY to the backend environment.",
-      );
+
+    if (apiKey) {
+      try {
+        const form = new FormData();
+        form.append("image", req.file.buffer.toString("base64"));
+        form.append("name", `wedplan-${Date.now()}`);
+
+        const response = await fetch(`https://api.imgbb.com/1/upload?key=${apiKey}`, {
+          method: "POST",
+          body: form,
+        });
+
+        const result = (await response.json().catch(() => null)) as ImgBbResponse | null;
+        const url = result?.data?.display_url || result?.data?.url;
+
+        if (response.ok && result?.success && url) {
+          res.status(201).json({
+            success: true,
+            data: { url, deleteUrl: result.data?.delete_url },
+          });
+          return;
+        }
+
+        // ImgBB refused (for example an expired key or rate limit). Log it and
+        // fall through to our own storage instead of failing the request.
+        console.warn("ImgBB upload rejected:", result?.error?.code, result?.error?.message);
+      } catch (error) {
+        console.warn("ImgBB upload failed:", error instanceof Error ? error.message : error);
+      }
     }
 
-    // TODO (Backend API): Add IMGBB_API_KEY to backend/.env, or replace this endpoint with your own image storage.
-    const form = new FormData();
-    form.append("image", req.file.buffer.toString("base64"));
-    form.append("name", `wedplan-${Date.now()}`);
+    const url = await storeImageInDatabase(req.file);
+    res.status(201).json({ success: true, data: { url } });
+  }),
+);
 
-    let response: globalThis.Response;
-    try {
-      response = await fetch(`https://api.imgbb.com/1/upload?key=${apiKey}`, {
-        method: "POST",
-        body: form,
-      });
-    } catch {
-      throw new ApiError(502, "Could not reach the image host. Please try again.");
+/**
+ * GET /api/uploads/:id
+ * Serves an image stored in MongoDB by the upload route above.
+ */
+app.get(
+  "/api/uploads/:id",
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id ?? "");
+    if (!/^[a-f0-9]{24}$/i.test(id)) {
+      throw ApiError.notFound("That image could not be found.");
     }
 
-    const result = (await response.json().catch(() => null)) as ImgBbResponse | null;
-    if (!response.ok || !result?.success) {
-      throw new ApiError(502, result?.error?.message || "Image upload failed. Please try again.");
-    }
+    const db = getDb();
+    const stored = await db.collection("uploads").findOne({ _id: new ObjectId(id) });
+    if (!stored) throw ApiError.notFound("That image could not be found.");
 
-    res.status(201).json({
-      success: true,
-      data: {
-        url: result.data?.display_url || result.data?.url,
-        deleteUrl: result.data?.delete_url,
-      },
-    });
+    res.set("Content-Type", String(stored.contentType || "application/octet-stream"));
+    res.set("Cache-Control", "public, max-age=31536000, immutable");
+    res.send(Buffer.from(String(stored.data), "base64"));
   }),
 );
 

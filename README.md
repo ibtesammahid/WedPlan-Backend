@@ -50,7 +50,7 @@ npm run seed:force # reset and seed demo data
 | `GOOGLE_CLIENT_SECRET` | No | Google OAuth client secret. |
 | `STRIPE_SECRET_KEY` | Premium checkout | Stripe test secret, e.g. `sk_test_...`. |
 | `STRIPE_WEBHOOK_SECRET` | Optional | Webhook signing secret, e.g. `whsec_...`. Only for immediate webhook confirmation. |
-| `IMGBB_API_KEY` | Image uploads | ImgBB API key. Uploads return HTTP 503 without it. |
+| `IMGBB_API_KEY` | Recommended | ImgBB API key. Without it (or if ImgBB rejects the key) images are stored in MongoDB and served by `GET /api/uploads/:id` instead. |
 | `AUTO_SEED` | No | Set to `false` to disable automatic development seeding. |
 
 ## Demo accounts
@@ -104,7 +104,8 @@ comments in `src/`.
 | PATCH | `/api/bookings/:id/cancel` | Customer (pending only) |
 | PATCH | `/api/bookings/:id/status` | Vendor (pending only) |
 | GET / PATCH | `/api/users/me` | Signed-in user |
-| POST | `/api/uploads` | Public image upload to ImgBB |
+| POST | `/api/uploads` | Public image upload (ImgBB, or MongoDB fallback) |
+| GET | `/api/uploads/:id` | Serves images stored by the fallback |
 | POST | `/api/subscriptions/pending` | Vendor (used by the Next.js Stripe checkout route) |
 | POST | `/api/subscriptions/demo/start` | Vendor (demo mode) |
 | POST | `/api/subscriptions/demo/complete` | Vendor (own demo transaction) |
