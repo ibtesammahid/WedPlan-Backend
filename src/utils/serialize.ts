@@ -1,5 +1,5 @@
-import type { AuthUser } from "../types";
-import { vendorSummary, type VendorSummary } from "./users";
+import type { AuthUser } from "../types.js";
+import { vendorSummary, type VendorSummary } from "./users.js";
 
 type PlainData = Record<string, unknown>;
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SERVICE_CATEGORIES } from "../models/Service";
+import { SERVICE_CATEGORIES } from "../models/Service.js";
 
 export const serviceBodySchema = z.object({
   serviceName: z.string().trim().min(3, "Service name must be at least 3 characters").max(120),

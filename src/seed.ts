@@ -1,10 +1,10 @@
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
-import { connectDB, disconnectDB, getDb } from "./config/db";
-import { Service } from "./models/Service";
-import { Booking } from "./models/Booking";
-import { Transaction } from "./models/Transaction";
-import { userIdFilter } from "./utils/users";
+import { connectDB, disconnectDB, getDb } from "./config/db.js";
+import { Service } from "./models/Service.js";
+import { Booking } from "./models/Booking.js";
+import { Transaction } from "./models/Transaction.js";
+import { userIdFilter } from "./utils/users.js";
 
 /**
  * Seed data for development and for the deployed demo.
@@ -13,7 +13,7 @@ import { userIdFilter } from "./utils/users";
  * The admin account is created here (never through public registration).
  */
 
-type AuthInstance = (typeof import("./auth"))["auth"];
+type AuthInstance = (typeof import("./auth.js"))["auth"];
 
 interface SeedUserInput {
   name: string;
@@ -57,7 +57,7 @@ export async function seedDatabase({ force = false }: { force?: boolean } = {}):
     ]);
   }
 
-  const { auth } = await import("./auth");
+  const { auth } = await import("./auth.js");
 
   const admin = await createUser(auth, {
     name: "WedPlan Admin",

@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { jwt } from "better-auth/plugins";
 import { createAuthMiddleware, APIError } from "better-auth/api";
-import { getDb } from "./config/db";
+import { getDb } from "./config/db.js";
 
 /**
  * Better Auth configuration.

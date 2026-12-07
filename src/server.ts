@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { connectDB, disconnectDB } from "./config/db";
+import { connectDB, disconnectDB } from "./config/db.js";
 
 const PORT: number = Number(process.env.PORT) || 5000;
 
@@ -12,11 +12,11 @@ async function start(): Promise<void> {
 
   // Load the Express app only after the database is ready, because the
   // Better Auth instance needs an active MongoDB connection.
-  const { default: app } = await import("./app");
+  const { default: app } = await import("./app.js");
 
   // In development, fill an empty database with demo data automatically.
   if (process.env.NODE_ENV !== "production" && process.env.AUTO_SEED !== "false") {
-    const { seedDatabase } = await import("./seed");
+    const { seedDatabase } = await import("./seed.js");
     await seedDatabase().catch((error: unknown) =>
       console.error("Auto-seed failed:", errorMessage(error)),
     );

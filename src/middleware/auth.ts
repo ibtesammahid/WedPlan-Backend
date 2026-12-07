@@ -1,10 +1,10 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { Document as MongoDocument, Filter } from "mongodb";
-import { getDb } from "../config/db";
-import { ApiError } from "../utils/ApiError";
-import { findUserById, isPremium, publicUser } from "../utils/users";
-import type { AuthenticatedRequest, Role } from "../types";
+import { getDb } from "../config/db.js";
+import { ApiError } from "../utils/ApiError.js";
+import { findUserById, isPremium, publicUser } from "../utils/users.js";
+import type { AuthenticatedRequest, Role } from "../types.js";
 
 /**
  * JWT verification middleware.

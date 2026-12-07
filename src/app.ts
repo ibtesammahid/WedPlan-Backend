@@ -10,32 +10,32 @@ import multer from "multer";
 import type { Document, Filter } from "mongodb";
 import type Stripe from "stripe";
 import { toNodeHandler } from "better-auth/node";
-import { asyncHandler } from "./utils/asyncHandler";
-import { ApiError } from "./utils/ApiError";
-import { requireAuth, requireRole } from "./middleware/auth";
-import { notFoundHandler, errorHandler } from "./middleware/error";
-import { connectDB, getDb } from "./config/db";
+import { asyncHandler } from "./utils/asyncHandler.js";
+import { ApiError } from "./utils/ApiError.js";
+import { requireAuth, requireRole } from "./middleware/auth.js";
+import { notFoundHandler, errorHandler } from "./middleware/error.js";
+import { connectDB, getDb } from "./config/db.js";
 import {
   stripe,
   PREMIUM_PRICE_CENTS,
   PREMIUM_PRICE_USD,
   PREMIUM_DURATION_DAYS,
-} from "./config/stripe";
-import { Service, SERVICE_CATEGORIES } from "./models/Service";
-import { Booking } from "./models/Booking";
-import { Transaction, type TransactionDocument } from "./models/Transaction";
+} from "./config/stripe.js";
+import { Service, SERVICE_CATEGORIES } from "./models/Service.js";
+import { Booking } from "./models/Booking.js";
+import { Transaction, type TransactionDocument } from "./models/Transaction.js";
 import {
   findUserById,
   getUsersByIds,
   isPremium,
   publicUser,
   userIdFilter,
-} from "./utils/users";
+} from "./utils/users.js";
 import {
   serializeBooking,
   serializeService,
   serializeTransaction,
-} from "./utils/serialize";
+} from "./utils/serialize.js";
 import {
   bookingBodySchema,
   bookingStatusSchema,
@@ -43,14 +43,14 @@ import {
   serviceBodySchema,
   serviceStatusSchema,
   serviceUpdateSchema,
-} from "./utils/validators";
+} from "./utils/validators.js";
 import type {
   AuthUser,
   AuthenticatedRequest,
   Role,
   ServiceStatus,
   UserDocument,
-} from "./types";
+} from "./types.js";
 
 const app = express();
 
@@ -59,7 +59,7 @@ const app = express();
 // Better Auth dynamically. `connectDB()` caches its connection, so the local
 // server (`src/server.ts`) reuses the connection it already opened.
 await connectDB();
-const { auth } = await import("./auth");
+const { auth } = await import("./auth.js");
 
 // ── Shared helper types ──────────────────────────────────────────────────────
 

@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import { MongoClient } from "mongodb";
 import type { MongoMemoryServer } from "mongodb-memory-server";
-import type { Database } from "../types";
+import type { Database } from "../types.js";
 
 /**
  * Database connection.

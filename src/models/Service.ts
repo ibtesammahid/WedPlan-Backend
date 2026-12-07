@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import type { ServiceStatus } from "../types";
+import type { ServiceStatus } from "../types.js";
 
 export const SERVICE_CATEGORIES = [
   "Photography & Videography",

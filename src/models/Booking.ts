@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import type { BookingStatus } from "../types";
+import type { BookingStatus } from "../types.js";
 
 export interface BookingDocument extends mongoose.Document {
   serviceId: mongoose.Types.ObjectId;

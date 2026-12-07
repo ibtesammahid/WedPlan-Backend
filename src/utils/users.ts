@@ -1,5 +1,5 @@
 import { ObjectId, type Document as MongoDocument, type Filter } from "mongodb";
-import type { AuthUser, Database, UserDocument } from "../types";
+import type { AuthUser, Database, UserDocument } from "../types.js";
 
 type MongoFilter = Filter<MongoDocument>;
 
