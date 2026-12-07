@@ -119,11 +119,12 @@ comments in `src/`.
 
 ## Deployment
 
-Deploys to Vercel as a serverless function. `api/index.ts` connects to MongoDB once per instance
-and reuses the Express app, and `vercel.json` rewrites every path to that function.
+Deploys to Vercel with zero configuration for Express. Vercel detects the Express app in
+`src/app.ts` and runs it as a single serverless function. That module connects to MongoDB once per
+cold start (before Better Auth loads), and `vercel.json` pins the Express preset and install command.
 
 - Root directory: repository root
-- Framework preset: Other
+- Framework preset: Express
 - Health check: `/api/health`
 - Set all required variables, point `MONGODB_URI` at MongoDB Atlas, set `API_URL` to the deployed
   API URL, and set `CLIENT_URL` to the deployed frontend URL.

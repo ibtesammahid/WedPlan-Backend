@@ -11,8 +11,13 @@
     "resolveJsonModule": true,
     "forceConsistentCasingInFileNames": true,
     "types": ["node"],
+    // Vercel's TypeScript 7 builder type-checks the project from a temporary
+    // tsconfig in the OS temp folder. Without an explicit typeRoots entry it
+    // looks for @types/node there and fails with TS2688, so point it at this
+    // project's node_modules (see vercel/vercel#17846).
+    "typeRoots": ["./node_modules/@types"],
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "api/**/*.ts"],
+  "include": ["src/**/*.ts"],
   "exclude": ["node_modules"]
 }

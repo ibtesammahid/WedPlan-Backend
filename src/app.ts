@@ -10,12 +10,11 @@ import multer from "multer";
 import type { Document, Filter } from "mongodb";
 import type Stripe from "stripe";
 import { toNodeHandler } from "better-auth/node";
-import { auth } from "./auth";
 import { asyncHandler } from "./utils/asyncHandler";
 import { ApiError } from "./utils/ApiError";
 import { requireAuth, requireRole } from "./middleware/auth";
 import { notFoundHandler, errorHandler } from "./middleware/error";
-import { getDb } from "./config/db";
+import { connectDB, getDb } from "./config/db";
 import {
   stripe,
   PREMIUM_PRICE_CENTS,
@@ -54,6 +53,13 @@ import type {
 } from "./types";
 
 const app = express();
+
+// Vercel imports this file directly as the Express entry point, but Better
+// Auth reads the database as soon as it is loaded. Connect first, then import
+// Better Auth dynamically. `connectDB()` caches its connection, so the local
+// server (`src/server.ts`) reuses the connection it already opened.
+await connectDB();
+const { auth } = await import("./auth");
 
 // ── Shared helper types ──────────────────────────────────────────────────────
 
