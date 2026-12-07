@@ -811,6 +811,9 @@ app.post(
         const response = await fetch(`https://api.imgbb.com/1/upload?key=${apiKey}`, {
           method: "POST",
           body: form,
+          // Do not let a slow image host exceed the serverless timeout: if this
+          // takes too long we fall back to storing the image ourselves.
+          signal: AbortSignal.timeout(6000),
         });
 
         const result = (await response.json().catch(() => null)) as ImgBbResponse | null;
