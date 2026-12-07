@@ -47,6 +47,12 @@ export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
   trustedOrigins: [CLIENT_URL],
 
+  // Send OAuth errors (expired state, cancelled consent, invalid code) back to
+  // the frontend sign-in page instead of the API's JSON 404 page.
+  onAPIError: {
+    errorURL: `${CLIENT_URL}/sign-in`,
+  },
+
   database: mongodbAdapter(db),
 
   emailAndPassword: {
