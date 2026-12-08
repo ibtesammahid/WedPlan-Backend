@@ -55,6 +55,15 @@ export const auth = betterAuth({
 
   database: mongodbAdapter(db),
 
+  // OAuth state is stored in MongoDB (see verification collection). Skip the
+  // extra signed state cookie check because the frontend and API run on
+  // different domains in production and privacy settings can block that cookie,
+  // which would surface as "state_mismatch".
+  account: {
+    storeStateStrategy: "database",
+    skipStateCookieCheck: true,
+  },
+
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 6,
