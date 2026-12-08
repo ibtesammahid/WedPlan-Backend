@@ -14,6 +14,11 @@ import { getDb } from "./config/db.js";
 const API_URL: string = process.env.API_URL || `http://localhost:${process.env.PORT || 5000}`;
 const CLIENT_URL: string = process.env.CLIENT_URL || "http://localhost:3000";
 
+// The frontend proxies /api/auth/* to this API. Better Auth must therefore
+// build callback URLs on the frontend origin so the browser only ever sees
+// first-party auth cookies. JWT issuer/audience stay on the API URL.
+const AUTH_URL: string = CLIENT_URL;
+
 interface SocialProviderConfig {
   clientId: string;
   clientSecret: string;
@@ -43,7 +48,7 @@ interface HookUser {
 
 export const auth = betterAuth({
   appName: "WedPlan",
-  baseURL: API_URL,
+  baseURL: AUTH_URL,
   secret: process.env.BETTER_AUTH_SECRET,
   trustedOrigins: [CLIENT_URL],
 
